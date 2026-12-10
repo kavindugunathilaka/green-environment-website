@@ -53,26 +53,58 @@
   const items = document.querySelectorAll('.gallery figure');
   filters.forEach(f => f.addEventListener('click', () => {
     filters.forEach(x => { x.classList.toggle('is-active', x === f); x.setAttribute('aria-pressed', x === f); });
-    items.forEach(it => { it.hidden = !(f.dataset.filter === 'all' || it.dataset.cat === f.dataset.filter); });
+    items.forEach(it => {
+      const show = f.dataset.filter === 'all' || it.dataset.cat === f.dataset.filter;
+      it.hidden = !show;
+      if (show && !reduce) { it.classList.remove('pop'); void it.offsetWidth; it.classList.add('pop'); }
+    });
   }));
 
-  // Count-up stats + reveal on scroll
+  // Count-up stats
   const countUp = el => {
     const end = +el.dataset.count; if (reduce) { el.textContent = end; return; }
     const t0 = performance.now();
-    const step = t => { const p = Math.min((t - t0) / 1200, 1); el.textContent = Math.round(end * p); if (p < 1) requestAnimationFrame(step); };
+    const step = t => { const p = Math.min((t - t0) / 1400, 1); el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   };
-  const revealEls = document.querySelectorAll('.card, .svc, .pkg, .mv-card, .gallery figure, .steps li');
+
+  // Scroll entrance animations (fade/slide/zoom), staggered among siblings
+  document.querySelectorAll('[data-stagger]').forEach(g => [...g.children].forEach(c => c.setAttribute('data-anim', 'up')));
+  const animEls = [...document.querySelectorAll('[data-anim]')];
+  const groups = new Map();
+  animEls.forEach(el => {
+    const sibs = groups.get(el.parentElement) || []; sibs.push(el); groups.set(el.parentElement, sibs);
+    el.style.setProperty('--d', `${Math.min(sibs.length - 1, 6) * 0.12}s`);
+  });
   if ('IntersectionObserver' in window && !reduce) {
-    revealEls.forEach(el => el.classList.add('reveal'));
+    document.documentElement.classList.add('anim-on');
     const io = new IntersectionObserver(entries => entries.forEach(e => {
       if (!e.isIntersecting) return;
-      if (e.target.dataset.count) countUp(e.target); else e.target.classList.add('in');
-      io.unobserve(e.target);
-    }), { threshold: 0.15 });
-    revealEls.forEach(el => io.observe(el));
-    document.querySelectorAll('[data-count]').forEach(el => io.observe(el));
+      const el = e.target;
+      if (el.dataset.count) { countUp(el); io.unobserve(el); return; }
+      el.classList.add('in');
+      // once finished, drop the hooks so hover effects and filters behave normally
+      el.addEventListener('transitionend', function done(ev) {
+        if (ev.target !== el || ev.propertyName !== 'opacity') return;
+        el.removeAttribute('data-anim'); el.classList.remove('in'); el.style.removeProperty('--d');
+        el.removeEventListener('transitionend', done);
+      });
+      io.unobserve(el);
+    }), { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+    animEls.forEach(el => io.observe(el));
+    document.querySelectorAll('[data-count]').forEach(el => { el.textContent = '0'; io.observe(el); });
+  }
+
+  // Mouse parallax on hero leaves
+  const hero = document.querySelector('.hero');
+  const leaves = document.querySelectorAll('.lf');
+  if (!reduce && window.matchMedia('(pointer: fine)').matches) {
+    hero.addEventListener('pointermove', e => {
+      const r = hero.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+      leaves.forEach(l => { const d = +l.dataset.depth; l.style.transform = `translate(${-x * d}px, ${-y * d}px)`; });
+    });
+    hero.addEventListener('pointerleave', () => leaves.forEach(l => { l.style.transform = ''; }));
   }
 
   // Quote form → WhatsApp
